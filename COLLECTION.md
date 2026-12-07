@@ -5,17 +5,18 @@ Il ajoute l’étiquette **à vendre** uniquement si la **moyenne affichée est 
 et le **compteur Ventes est > 80**, pour **la même rareté que l’exemplaire détenu**.
 50 WB exactement ou 80 ventes exactement ne suffisent pas. Ces seuils sont réglables.
 
-Il lit la moyenne du graphique du site et le nombre de ventes affiché : ce n’est
-pas une mesure de ventes par jour ni une garantie de revente rapide. Le site
-affichait par exemple 200 ventes sur une carte lors de la vérification du
-14 novembre 2026 ; ce chiffre décrit l’historique chargé par le site.
+Sur la fiche du 28 novembre 2026, **Prix moyen** correspond à la moyenne de la
+semaine. En l’absence de vente cette semaine, le site reprend le prix de la
+dernière semaine disponible. **Ventes** donne le volume affiché pour la période
+du graphique. Le bot conserve la période proposée par le site (« 3 mois » par défaut).
 
 Par défaut, il filtre C, PC et R, force le tri **Date d’ajout**, parcourt chaque page et chaque
 exemplaire, y compris les doublons. Dans le marché, il active la rareté détenue,
 relit la sélection après chaque clic et désactive seulement les autres raretés
 encore sélectionnées, puis vérifie la sélection et l’en-tête des ventes
-avant de lire Ventes/Moyenne. Il gère l’onglet Marché observé le 14 novembre 2026
-et le bouton accessible « Vue du marché » pour l’ouverture de cette vue.
+avant de lire le prix et le volume. Sur la nouvelle fiche, il lit la rareté sur
+la carte illustrée dans « Détails » et la recoupe avec « Prix moyen » et
+« 5 dernières ventes » dans « Marché ».
 Une rareté impossible à confirmer fait ignorer la carte et consigner une erreur,
 puis le bot poursuit le parcours. Il n’utilise jamais le prix d’une autre rareté.
 
