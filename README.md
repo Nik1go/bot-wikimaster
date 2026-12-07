@@ -10,10 +10,13 @@ isole la rareté du marché et ajoute « à vendre » si la moyenne est **> 50 W
 et le compteur de ventes **> 80**. Reprise, simulation et diagnostic inclus.
 Voir [le guide complet de connexion, test et déploiement VPS](COLLECTION.md).
 
-La première version du marché est disponible : sélection d’une légendaire à la
+Le bot du marché cible les **Ultra Rare (UR)** : sélection d’une carte à la
 fois, plafond 3 500 WB et 50 % de la référence, contrôle du portefeuille,
 classement par plus grand écart en WB, suivi des contre-enchères et logs explicatifs.
-Elle est livrée en simulation ; aucun achat ne démarre par défaut.
+La décote minimale visée est de **50 %** ; le comparateur hors ligne applique
+également ce seuil, avec une référence plus prudente fondée sur le quartile bas.
+Il est livré en simulation ; aucun achat ne démarre par défaut.
+Les Rares (R) et Légendaires (L) sont exclues des nouvelles sélections.
 Voir [les règles, commandes et limites du marché](MARKET.md) et lancer
 `docker compose run --rm wiki-bot market-demo` pour une démo sans accès au site.
 

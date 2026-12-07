@@ -1,3 +1,5 @@
+export const MARKET_RARITY = 'UR';
+
 function integer(env, name, fallback, min, max) {
   const raw = env[name] ?? String(fallback);
   const value = Number(raw);
@@ -23,6 +25,7 @@ export function readMarketConfig(env = process.env) {
   const minSales = integer(env, 'MARKET_MIN_SALES', 3, 1, 100);
   return Object.freeze({
     mode,
+    rarity: MARKET_RARITY,
     liveEnabled: boolean(env, 'MARKET_LIVE_ENABLED', false),
     dataDir: env.DATA_DIR || './data',
     timezone: env.TZ || 'Europe/Paris',

@@ -3,7 +3,7 @@ import { PauseError } from './core.mjs';
 export const REASONS = Object.freeze({
   invalid_auction: 'Annonce incomplète ou incohérente.',
   not_active: 'Enchère déjà clôturée ou annulée.',
-  wrong_rarity: 'La carte n’est pas légendaire.',
+  wrong_rarity: 'La carte n’est pas Ultra Rare (UR).',
   expired: 'Date de fin déjà dépassée.',
   ending_too_soon: 'Moins de temps disponible que le minimum demandé.',
   ending_too_late: 'Fin au-delà de la fenêtre de recherche.',
@@ -37,7 +37,7 @@ export function prefilter(auction, account, config, now = Date.now()) {
   const end = Date.parse(auction?.end_at);
   if (!auction?.id || !auction.card_id || !auction.card || !Number.isFinite(end)) return reject('invalid_auction');
   if (auction.status !== 'active') return reject('not_active');
-  if ((auction.snapshot_rarity ?? auction.card.rarity) !== 'L') return reject('wrong_rarity');
+  if ((auction.snapshot_rarity ?? auction.card.rarity) !== config.rarity) return reject('wrong_rarity');
   const remainingSeconds = (end - now) / 1000;
   if (remainingSeconds <= 0) return reject('expired');
   if (remainingSeconds < config.minSeconds) return reject('ending_too_soon');
@@ -59,7 +59,7 @@ export function buildReference(sales, auction, config, now = Date.now()) {
   for (const sale of sales) {
     const at = Date.parse(sale?.settled_at);
     if (typeof sale?.id !== 'string' || !sale.id || unique.has(sale.id) || !money(sale.final_price) || sale.final_price < 1) continue;
-    if (sale.rarity !== 'L' || (sale.card_id != null && sale.card_id !== auction.card_id)) continue;
+    if (sale.rarity !== config.rarity || (sale.card_id != null && sale.card_id !== auction.card_id)) continue;
     if (sale.status != null && sale.status !== 'settled_sold') continue;
     if (!Number.isFinite(at) || at > now || now - at > config.historyAgeMs) continue;
     if (sale.is_shiny === true || sale.id === auction.id) continue;
@@ -75,7 +75,7 @@ export function buildReference(sales, auction, config, now = Date.now()) {
   return {
     usable: true,
     cardId: auction.card_id,
-    rarity: 'L',
+    rarity: config.rarity,
     mean: Math.round(total / selected.length),
     median: (values[Math.floor((values.length - 1) / 2)] + values[Math.floor(values.length / 2)]) / 2,
     lowerQuartile: values[Math.ceil(values.length / 4) - 1],
@@ -94,7 +94,7 @@ export function buildReference(sales, auction, config, now = Date.now()) {
 export function evaluateCandidate(auction, reference, account, config, now = Date.now()) {
   const initial = prefilter(auction, account, config, now);
   if (!initial.eligible) return initial;
-  if (!reference?.usable || reference.cardId !== auction.card_id || reference.rarity !== 'L' || !money(reference.mean) || reference.mean < 1) {
+  if (!reference?.usable || reference.cardId !== auction.card_id || reference.rarity !== config.rarity || !money(reference.mean) || reference.mean < 1) {
     return { eligible: false, reason: 'insufficient_sales', message: REASONS.insufficient_sales };
   }
   const ceiling = Math.min(config.maxPerCard, Math.floor(reference.mean * config.maxReferencePercent / 100), account.balance - config.walletReserve);

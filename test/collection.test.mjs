@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readCollectionConfig, frenchNumber, rarityCode, decision, scanCollection, pageSignature } from '../src/collection-core.mjs';
 import { collectionArguments, runCollectionCommand } from '../src/collection-cli.mjs';
-import { CollectionSite } from '../src/collection-site.mjs';
+import { CollectionSite, readMarketFigures } from '../src/collection-site.mjs';
 import { PauseError } from '../src/core.mjs';
 
 const config = { ...readCollectionConfig({}), delayMs: 0 };
@@ -34,6 +34,22 @@ class Site {
   async recoverCard(n) { this.number = Math.min(n,this.pages.length); }
 }
 const options = { sleep: async () => {} };
+
+test('nouveau marché : extrait le prix de la rareté et le volume affiché avec une variation hebdomadaire', () => {
+  const priceRow = {
+    textContent: '2 612 +1,4 % cette semaine',
+    querySelector: selector => selector === 'span.tabular-nums' ? { textContent: '2 612' } : null,
+  };
+  const figures = readMarketFigures([
+    { textContent: 'Prix moyen · Légendaire', nextElementSibling: priceRow },
+    { textContent: 'Moyenne de la semaine' },
+    { textContent: 'Plus haut', nextElementSibling: { textContent: '55 000' } },
+    { textContent: 'Ventes', nextElementSibling: { textContent: '770' } },
+  ]);
+  assert.equal(rarityCode(figures.rarity), 'L');
+  assert.equal(frenchNumber(figures.average), 2612);
+  assert.equal(frenchNumber(figures.sales), 770);
+});
 
 test('seuils stricts, rareté contrôlée et nombres français', () => {
   assert.equal(frenchNumber('1\u202f234,50'),1234.5);

@@ -70,7 +70,7 @@ export class MarketEngine {
     this.cycleId = randomUUID();
     this.book.lastScanAt = iso(this.now());
     await this.save();
-    await this.log('scan_started', { cycleId: this.cycleId, message: 'Repérage horaire : légendaires avec image, fin entre 30 et 120 secondes par défaut.', minSeconds: this.config.minSeconds, maxSeconds: this.config.maxSeconds, rankBy: this.config.rankBy, maxPerCard: this.config.maxPerCard });
+    await this.log('scan_started', { cycleId: this.cycleId, message: 'Repérage horaire : Ultra Rare (UR) avec image, fin entre 30 et 120 secondes par défaut.', rarity: this.config.rarity, minSeconds: this.config.minSeconds, maxSeconds: this.config.maxSeconds, rankBy: this.config.rankBy, maxPerCard: this.config.maxPerCard });
     const first = await this.api.list(1, true);
     const account = await this.api.account(first);
     if (this.book.accountId && this.book.accountId !== account.userId) throw new PauseError('account_mismatch', 'Le compte connecté a changé depuis la dernière session.');
@@ -105,7 +105,8 @@ export class MarketEngine {
     for (const auction of auctions.values()) {
       const initial = prefilter(auction, account, this.config, this.now());
       if (!initial.eligible) { await rejected(auction, initial); continue; }
-      let cached = this.cache[auction.card_id];
+      const cacheKey = `${this.config.rarity}:${auction.card_id}`;
+      let cached = this.cache[cacheKey];
       if (!cached || !Array.isArray(cached.sales) || this.now() - Date.parse(cached.at) > this.config.cacheMs || Date.parse(cached.at) > this.now() || !Number.isFinite(Date.parse(cached.at))) {
         if (histories >= this.config.maxHistories) {
           unevaluated++;
@@ -115,7 +116,7 @@ export class MarketEngine {
         histories++;
         const raw = await this.api.sales(auction.card_id);
         cached = { at: iso(this.now()), sales: raw.map(s => ({ id: s.id, card_id: s.card_id, rarity: s.rarity, is_shiny: s.is_shiny, status: s.status, final_price: s.final_price, settled_at: s.settled_at })) };
-        this.cache[auction.card_id] = cached;
+        this.cache[cacheKey] = cached;
         await this.store.put('references', this.cache);
       }
       const reference = buildReference(cached.sales, auction, this.config, this.now());
@@ -169,6 +170,7 @@ export class MarketEngine {
   }
 
   async place(position, amount) {
+    if (position.reference.rarity !== this.config.rarity) throw new PauseError('wrong_rarity', REASONS.wrong_rarity);
     const ceiling = Math.min(position.ceiling, this.config.maxPerCard, Math.floor(position.reference.mean * this.config.maxReferencePercent / 100));
     if (amount > ceiling || !money(amount) || amount < 1) throw new PauseError('bid_over_ceiling', 'Mise refusée localement : plafond dépassé.');
     if (this.config.mode !== 'live' || !this.config.liveEnabled) throw new PauseError('live_disabled', 'Aucune mise réelle autorisée en simulation.');
@@ -265,6 +267,15 @@ export class MarketEngine {
       return { state: 'awaiting_settlement', delayMs: this.config.pollMs };
     }
     if (position.abandonReason) return { state: 'watching_only', delayMs: this.config.pollMs };
+    // Keep existing commitments visible after a strategy change, without bidding
+    // again on a rarity outside the new target. Settlement and resale still run.
+    if (position.reference.rarity !== this.config.rarity) {
+      position.status = 'watching_only';
+      position.abandonReason = 'rarity_changed';
+      await this.save();
+      await this.log('rarity_changed', { auctionId: position.auctionId, title: position.title, rarity: position.reference.rarity, targetRarity: this.config.rarity, message: 'Ciblage passé aux Ultra Rare : ancienne position suivie jusqu’au règlement, sans nouvelle mise.' });
+      return { state: 'watching_only', delayMs: this.config.pollMs };
+    }
     if (this.config.mode === 'live' && auction.current_bidder_id === this.book.accountId) {
       if (!money(auction.current_bid) || auction.current_bid > position.ceiling) throw new PauseError('external_bid_change', 'Mise du compte supérieure au plafond du bot ; contrôle manuel nécessaire.');
       if (position.status !== 'leading' || position.lastBid !== auction.current_bid) {
@@ -345,7 +356,7 @@ export class MarketEngine {
     const created = Date.parse(sale.created_at);
     const purchased = Date.parse(position.settledAt);
     if (sale.id === purchaseId || sale.seller_id !== this.book.accountId || sale.card_id !== position.cardId
-      || (sale.snapshot_rarity ?? sale.card?.rarity) !== 'L' || sale.is_shiny === true
+      || (sale.snapshot_rarity ?? sale.card?.rarity) !== position.reference.rarity || sale.is_shiny === true
       || !Number.isFinite(created) || !Number.isFinite(purchased) || created < purchased) {
       throw new PauseError('invalid_resale', 'La revente ne correspond pas à ce compte, cette carte ou cette période.');
     }

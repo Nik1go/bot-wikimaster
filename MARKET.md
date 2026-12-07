@@ -7,12 +7,13 @@ en **simulation**. La livraison ne lance aucun achat sur le compte.
 
 | Critère | Première version |
 | --- | --- |
-| Cartes | Légendaires L avec une image non masquée |
+| Cartes | Ultra Rare (UR) avec une image non masquée ; Rares et Légendaires exclues |
 | Variante | Shiny exclues pour éviter de mélanger leurs prix |
 | Temps au premier choix | Entre 30 et 120 secondes restantes |
-| Référence | Moyenne arrondie des 10 dernières ventes de cette carte en L, sur 30 jours |
+| Référence | Moyenne arrondie des 10 dernières ventes de cette carte en UR, sur 30 jours |
 | Échantillon minimum | 3 ventes conclues récentes ; sinon rejet explicite |
 | Plafond | Minimum de 3 500 WB, 50 % de la référence et du solde disponible moins la réserve |
+| Décote minimale | 50 % ; les décotes supérieures restent admissibles |
 | Prix comparé | Prochaine mise autorisée, avec l’incrément ; pas seulement le prix affiché |
 | Classement | Plus grand écart en WB entre la référence et la prochaine mise |
 | Égalité | Meilleure décote en %, puis fin la plus proche, puis identifiant stable |
@@ -43,12 +44,27 @@ Un marché mouvant peut modifier la pagination pendant la recherche. Les journau
 signalent les limites atteintes et les cartes non évaluées ; le classement porte
 sur les occasions effectivement évaluées.
 
+Depuis le 3 novembre 2026, la spécialisation Ultra Rare s’applique à la recherche,
+aux références et au comparateur hors ligne à 50 %. Elle suit l’observation de Léo sur
+les écarts de prix ; ce changement n’établit pas à lui seul leur rentabilité.
+`market-status` affiche `rarity: "UR"` et `minDiscountPercent: 50` par défaut.
+Aucun réglage de rareté n’est nécessaire
+dans `.env` : le ciblage est fixé dans le code.
+
+Les références sont mises en cache par carte et rareté ; les anciennes entrées
+sont relues au besoin. Une position légendaire encore active garde sa place,
+mais ne reçoit plus de mise. Son règlement et sa revente restent suivis avec
+sa rareté d’origine. Une intention de mise incertaine doit toujours être
+réconciliée avant de reprendre.
+
 ## Vérifier la livraison sans contacter le site
 
-La comparaison hors ligne des seuils de **20 % et 30 % de décote** dispose de sa
-[commande et de son format d’instantané](docs/market-comparison.md). Elle utilise
-la même base de prix prudente dans les deux scénarios et garde le classement en
-WB. Ces seuils expérimentaux ne modifient pas le plafond à 50 % du service V1.
+La sélection hors ligne à **50 % de décote minimum** dispose de sa
+[commande et de son format d’instantané](docs/market-comparison.md). Elle garde
+le classement en WB et remplace les anciens scénarios 20 % / 30 %. Sa référence
+reste le quartile bas d’au moins cinq ventes ; le moteur d’achat conserve sa
+moyenne d’au moins trois ventes. Les deux exigent au moins 50 % de décote sur
+leur référence respective.
 
 Après récupération du code et reconstruction de l’image :
 
@@ -76,6 +92,7 @@ PACK_OPENING_ENABLED=false
 MARKET_MODE=simulation
 MARKET_LIVE_ENABLED=false
 MARKET_MAX_PER_CARD=3500
+MARKET_MAX_REFERENCE_PERCENT=50
 MARKET_RANK_BY=saving
 ```
 

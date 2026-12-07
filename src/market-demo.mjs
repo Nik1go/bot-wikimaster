@@ -10,9 +10,9 @@ export async function marketDemo() {
     id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
     card_id: `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
     seller_id: 'demo-seller', status: 'active', base_amount: amount,
-    current_bid: null, current_bidder_id: null, snapshot_rarity: 'L', is_shiny: false,
+    current_bid: null, current_bidder_id: null, snapshot_rarity: config.rarity, is_shiny: false,
     end_at: new Date(clock + 90_000).toISOString(),
-    card: { wikipedia_title: title, rarity: 'L', image_url: 'https://example.invalid/demo.png', hide_image: false },
+    card: { wikipedia_title: title, rarity: config.rarity, image_url: 'https://example.invalid/demo.png', hide_image: false },
   });
   const a = card(1, 'Carte Démo A', 300);
   const b = card(2, 'Carte Démo B', 2800);
@@ -31,7 +31,7 @@ export async function marketDemo() {
     wallet: async () => 5000,
     auction: async auctionId => structuredClone(auctionId === a.id ? a : b),
     sales: async cardId => [1, 2, 3].map(n => ({
-      id: `sale-${cardId}-${n}`, card_id: cardId, rarity: 'L', is_shiny: false,
+      id: `sale-${cardId}-${n}`, card_id: cardId, rarity: config.rarity, is_shiny: false,
       final_price: cardId === a.card_id ? 1000 : 7000,
       settled_at: new Date(clock - n * 86_400_000).toISOString(),
     })),

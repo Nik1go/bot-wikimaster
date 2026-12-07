@@ -1,32 +1,38 @@
 # Proposition de stratégie V2 — à évaluer avant activation
 
-Date : 1er novembre 2026.
+Date initiale : 1er novembre 2026. Ciblage actualisé le 3 novembre 2026.
 
-Choix confirmé par Léo : comparer **20 % et 30 % côte à côte**. Le comparateur
-hors ligne est décrit dans [sa documentation](docs/market-comparison.md). Son
-premier prix de référence expérimental est le quartile inférieur d’au moins
-cinq ventes récentes ; le service V1 conserve ses paramètres d’achat.
+Léo observe les plus gros écarts sur les **Ultra Rare (UR)**. Le bot et le
+comparateur sont donc spécialisés sur cette rareté ; les Rares et Légendaires
+sont exclues des nouveaux choix. Cette observation motive le ciblage, sans
+constituer une mesure de rentabilité.
 
-Cette note propose une méthode d’évaluation. Elle ne change ni la stratégie
-exécutable, ni la fréquence des appels, ni l’activation des achats. La V1 publiée
-reste en simulation par défaut, avec une seule position et un plafond de 3 500 WB.
+Choix actualisé par Léo : exiger **au moins 50 % de décote sur les Ultra Rare**.
+La sélection hors ligne remplace les anciens scénarios 20 % / 30 % ; elle est
+décrite dans [sa documentation](docs/market-comparison.md). Son prix de référence
+expérimental reste le quartile inférieur d’au moins cinq ventes récentes.
+Le service d’achat exige déjà 50 % de décote par défaut, sur la moyenne historique.
+
+Cette note propose une méthode d’évaluation des prix. Le changement de rareté
+et le seuil du comparateur sont appliqués au code. La fréquence des appels et
+l’activation des achats ne changent pas. Le bot reste en simulation par défaut,
+avec une seule position et un plafond de 3 500 WB.
 
 ## Objectif
 
-Repérer aussi des occasions moins évidentes, avec une décote plus modeste mais
-étayée, puis mesurer si elles subissent moins de concurrence. Comparer leur marge
-prudente et leur liquidité. Le nombre d’enchères gagnées ne suffit pas à mesurer
+Repérer les Ultra Rare affichant au moins 50 % de décote et une référence
+étayée, puis mesurer leur concurrence, leur marge prudente et leur liquidité.
+Le nombre d’enchères gagnées ne suffit pas à mesurer
 la réussite : une enchère perdue au-dessus de notre plafond évite un mauvais achat.
 
 Léo rapporte deux difficultés : repérer rapidement les occasions, et réagir à
-des mises tardives lorsque le bouton devient grisé ou ne répond plus. Il souhaite
-reconsidérer le filtre à moitié prix, qui pourrait concentrer la sélection sur
+des mises tardives lorsque le bouton devient grisé ou ne répond plus. Il avait
+envisagé de reconsidérer le filtre à moitié prix, qui pourrait concentrer la sélection sur
 les mêmes annonces que les autres acheteurs. Cette explication est une hypothèse
 à tester : les critères des autres comptes ne sont pas connus.
 
-La proposition compare donc des décotes minimales de 20 %, 30 % et 50 %. Les
-limites d’une seule position et de 3 500 WB par carte sont conservées. Aucun de
-ces nouveaux seuils n’est appliqué au code publié par cette note.
+Le choix actuel conserve le filtre à moitié prix et recentre la recherche sur
+les UR. Les limites d’une seule position et de 3 500 WB par carte sont conservées.
 
 L’observation de comptes très actifs ne prouve pas qu’ils sont automatisés, ni
 que l’automatisation est autorisée. Le règlement interdit explicitement les
@@ -53,8 +59,8 @@ Source : [règles officielles](https://www.wiki-masters.com/rules), consultées 
 4. **Historique incomplet pour mesurer les échecs.** Un endpoint ne donnant que
    les ventes conclues ne permet pas d’estimer, à lui seul, la proportion de
    cartes vendues en une heure. Il faut aussi observer les invendus.
-5. **Filtre de prix très restrictif.** Le plafond actuel à 50 % de la moyenne
-   exclut les décotes plus modestes. Il ne mesure pas la concurrence sur les
+5. **Concurrence non mesurée par le prix.** Le plafond à 50 % de la moyenne
+   correspond au ciblage actuel ; il ne mesure pas la concurrence sur les
    annonces retenues.
 6. **Suivi tardif possible.** Le suivi interroge les données toutes les 15 secondes
    par défaut. Une mise adverse acceptée à 11 secondes de la fin peut survenir
@@ -65,7 +71,7 @@ Source : [règles officielles](https://www.wiki-masters.com/rules), consultées 
 
 ### 1. Restreindre l’univers aux cartes suffisamment documentées
 
-Conserver les préférences déjà fixées : légendaires, image présente, exclusion
+Appliquer le ciblage Ultra Rare (UR), avec image présente et exclusion
 des shiny lorsque l’historique ne permet pas de les comparer correctement.
 Identifier un ensemble de cartes ayant des ventes récentes et des prix assez
 stables. La présence d’une image reste une préférence, pas une preuve de demande.
@@ -90,9 +96,9 @@ Les éventuels frais doivent être observés avant tout calcul de marge nette.
 Une variation globale du portefeuille n’est pas une preuve de frais lorsqu’il
 contient plusieurs mouvements simultanés.
 
-### 3. Comparer des décotes plus modestes avec les mêmes limites de budget
+### 3. Exiger au moins 50 % de décote avec les mêmes limites de budget
 
-Pour chaque seuil testé :
+Pour chaque occasion :
 
 ```text
 plafond = minimum de :
@@ -102,8 +108,8 @@ plafond = minimum de :
   prix de sortie prudent moins les frais vérifiés et la marge WB minimale choisie
 ```
 
-Une décote minimale de 20 % autorise donc au plus 80 % du prix de sortie prudent ;
-30 % en autorise 70 %. Les frais et la marge WB minimale restent à déterminer.
+Une décote minimale de 50 % autorise au plus la moitié du prix de référence.
+Les frais et la marge WB minimale restent à déterminer.
 Un résultat avant frais n’est pas présenté comme une marge nette.
 
 Le prix comparé reste la prochaine mise autorisée, avec son incrément, et non
@@ -111,13 +117,13 @@ le prix affiché avant cette mise. Le plafond est fixé avant la première mise 
 ne monte pas pour répondre à un concurrent. Les décotes plus fortes restent
 évaluées avec les mêmes exigences de comparabilité et de concurrence.
 
-Exemple fictif avant frais : une prochaine mise de 2 500 WB et une sortie
-prudente supposée à 3 200 WB laissent 700 WB d’écart, soit 21,9 % de décote.
-Avec le seuil de 20 %, le plafond est de 2 560 WB. La mise suivante minimale
-après 2 500 WB serait de 2 750 WB : elle dépasserait déjà le plafond.
+Exemple fictif avant frais : une prochaine mise de 1 000 WB et une référence
+prudente supposée à 2 400 WB laissent 1 400 WB d’écart, soit 58,33 % de décote.
+Avec le seuil de 50 %, le plafond est de 1 200 WB. Une prochaine mise de
+1 201 WB serait déjà refusée.
 
 L’incrément d’environ 10 % limite donc fortement le nombre de réponses possibles
-lorsque la décote de départ est petite. Gagner plus souvent et conserver une
+lorsque la décote de départ est proche du seuil. Gagner plus souvent et conserver une
 marge suffisante sont deux résultats à mesurer séparément.
 
 ### 4. Filtrer la demande et observer la concurrence avant de classer
@@ -218,10 +224,8 @@ Comparer sur le même ensemble d’occasions :
 
 - A : règle actuelle, seuil de 50 % et plus grand écart à la moyenne ;
 - B : référence prudente et filtre de demande, décote minimale de 50 % ;
-- C : mêmes paramètres que B, décote minimale de 30 % ;
-- D : mêmes paramètres que B, décote minimale de 20 %.
 
-Conserver d’abord le classement en WB pour isoler l’effet du seuil. Comparer
+Conserver d’abord le classement en WB et la décote minimale de 50 %. Comparer
 ensuite, séparément, l’ajout d’un filtre de concurrence et d’une préférence pour
 les ventes moins disputées à marge comparable. Les seuils proposés ne sont pas
 des résultats de marché déjà démontrés.

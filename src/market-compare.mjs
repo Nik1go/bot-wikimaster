@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import { PauseError } from './core.mjs';
-import { readMarketConfig } from './market-config.mjs';
+import { MARKET_RARITY, readMarketConfig } from './market-config.mjs';
 import { money, prefilter, buildReference, evaluateCandidate, rankCandidates } from './market-selection.mjs';
 
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -43,7 +43,7 @@ export function compareStrategies(snapshot) {
     const sales = Object.hasOwn(snapshot.salesByCard, auction.card_id) ? snapshot.salesByCard[auction.card_id] : [];
     references.set(auction.id, buildReference(sales, auction, config, now));
   }
-  const strategies = [20, 30].map(minDiscountPercent => {
+  const strategies = [100 - config.maxReferencePercent].map(minDiscountPercent => {
     const scenario = { ...config, maxReferencePercent: 100 - minDiscountPercent };
     const candidates = snapshot.auctions.map(auction => {
       const reference = references.get(auction.id) ?? null;
@@ -80,8 +80,8 @@ export function compareStrategies(snapshot) {
   return {
     source: snapshot.source,
     observedAt: snapshot.observedAt,
-    limits: { maxPositions: 1, maxPerCard: config.maxPerCard, walletBalance: account.balance, walletReserve: config.walletReserve, positionOccupied: occupied },
-    referencePolicy: { method: 'lower_quartile_nearest_rank', minSales: config.minSales, maxSales: config.maxSales, historyDays: config.historyAgeMs / 86_400_000, scope: 'same_card_and_rarity' },
+    limits: { rarity: config.rarity, maxPositions: 1, maxPerCard: config.maxPerCard, walletBalance: account.balance, walletReserve: config.walletReserve, positionOccupied: occupied },
+    referencePolicy: { rarity: config.rarity, method: 'lower_quartile_nearest_rank', minSales: config.minSales, maxSales: config.maxSales, historyDays: config.historyAgeMs / 86_400_000, scope: 'same_card_and_rarity' },
     strategies,
   };
 }
@@ -90,7 +90,7 @@ const cell = value => String(value ?? '—').replace(/[|\\`*_<>\[\]\u0000-\u001f
 
 export function renderComparison(result) {
   const lines = [
-    '# Comparaison hors ligne : décote de 20 % / 30 %', '',
+    '# Sélection hors ligne : Ultra Rare à 50 % de décote minimum', '',
     result.source === 'fictional' ? '**DONNÉES FICTIVES — vérification du fonctionnement uniquement.**' : '**Observation enregistrée — provenance et exhaustivité non vérifiées par cet outil.**', '',
     `Observation : ${cell(result.observedAt)}. Une position par scénario ; plafond ${result.limits.maxPerCard} WB ; solde ${result.limits.walletBalance} WB ; réserve ${result.limits.walletReserve} WB.`, '',
     'Référence : quartile inférieur empirique (rang ⌈n/4⌉), au moins 5 et au plus 10 ventes récentes sur 30 jours, filtrées à la date de l’observation.', '',
@@ -101,15 +101,14 @@ export function renderComparison(result) {
     const chosen = strategy.candidates.find(c => c.selected);
     lines.push(`| ${strategy.minDiscountPercent} % | ${strategy.eligibleCount} | ${cell(chosen?.title)} | ${cell(chosen?.nextBid)} | ${cell(chosen?.priceReference)} | ${cell(chosen?.saving)} | ${cell(chosen?.ceiling)} |`);
   }
-  lines.push('', '| Carte | Ventes retenues / variante inconnue | Référence WB | Résultat à 20 % | Résultat à 30 % |', '| --- | ---: | ---: | --- | --- |');
+  lines.push('', '| Carte | Ventes retenues / variante inconnue | Référence WB | Résultat à 50 % |', '| --- | ---: | ---: | --- |');
   for (let i = 0; i < result.strategies[0].candidates.length; i++) {
     const a = result.strategies[0].candidates[i];
-    const b = result.strategies[1].candidates[i];
     const status = c => `${c.selected ? 'RETENUE' : c.eligible ? 'ADMISSIBLE' : `REJET : ${c.reason}`} — ${c.message}`;
-    lines.push(`| ${cell(a.title)} | ${a.reference ? `${a.reference.sampleCount} / ${a.reference.variantUnknownCount ?? '—'}` : '—'} | ${cell(a.priceReference)} | ${cell(status(a))} | ${cell(status(b))} |`);
+    lines.push(`| ${cell(a.title)} | ${a.reference ? `${a.reference.sampleCount} / ${a.reference.variantUnknownCount ?? '—'}` : '—'} | ${cell(a.priceReference)} | ${cell(status(a))} |`);
   }
-  lines.push('', 'Les scénarios sont indépendants : leurs mises ne sont ni envoyées ni cumulées. Le classement reste le plus grand écart en WB.', '',
-    'Les écarts sont avant frais. La référence porte sur la même carte et la rareté L ; elle ne garantit pas des statistiques ou variantes identiques. Les variantes non renseignées sont signalées.', '',
+  lines.push('', 'La sélection exige au moins 50 % de décote. Aucune mise n’est envoyée. Le classement reste le plus grand écart en WB.', '',
+    'Les écarts sont avant frais. La référence porte sur la même carte et la rareté UR (Ultra Rare) ; elle ne garantit pas des statistiques ou variantes identiques. Les variantes non renseignées sont signalées.', '',
     'La concurrence et le délai de revente ne sont pas modélisés. Aucun gagnant, vente ou bénéfice réalisé n’est déduit de cette comparaison.');
   return lines.join('\n');
 }
@@ -118,7 +117,7 @@ export function comparisonDemoSnapshot() {
   const observedAt = '2026-11-01T12:00:00Z';
   const definitions = [
     ['a', 'Démo A : décote discrète', 3100, [4000, 4000, 4000, 4000, 4000]],
-    ['b', 'Démo B : décote plus forte', 1600, [2400, 2400, 2400, 2400, 2400]],
+    ['b', 'Démo B : décote supérieure à 50 %', 1000, [2400, 2400, 2400, 2400, 2400]],
     ['c', 'Démo C : moyenne gonflée', 2300, [2000, 2000, 2000, 2000, 10000]],
     ['d', 'Démo D : budget dépassé', 3600, [6000, 6000, 6000, 6000, 6000]],
   ];
@@ -127,12 +126,12 @@ export function comparisonDemoSnapshot() {
     account: { userId: 'demo-buyer', balance: 5000, positionOccupied: false, reserveWB: 0 },
     auctions: definitions.map(([id, title, amount]) => ({
       id: `auction-${id}`, card_id: `card-${id}`, seller_id: 'demo-seller', status: 'active',
-      base_amount: amount, current_bid: null, current_bidder_id: null, snapshot_rarity: 'L', is_shiny: false,
+      base_amount: amount, current_bid: null, current_bidder_id: null, snapshot_rarity: MARKET_RARITY, is_shiny: false,
       end_at: '2026-11-01T12:01:30Z',
-      card: { rarity: 'L', wikipedia_title: title, image_url: 'https://example.invalid/demo.png', hide_image: false },
+      card: { rarity: MARKET_RARITY, wikipedia_title: title, image_url: 'https://example.invalid/demo.png', hide_image: false },
     })),
     salesByCard: Object.fromEntries(definitions.map(([id, , , prices]) => [`card-${id}`, prices.map((price, index) => ({
-      id: `sale-${id}-${index}`, card_id: `card-${id}`, rarity: 'L', final_price: price, is_shiny: false,
+      id: `sale-${id}-${index}`, card_id: `card-${id}`, rarity: MARKET_RARITY, final_price: price, is_shiny: false,
       settled_at: new Date(Date.parse(observedAt) - (index + 1) * 86_400_000).toISOString(),
     }))])),
   };

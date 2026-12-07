@@ -28,7 +28,7 @@ export async function runMarketCommand(command, args = [], env = process.env) {
     return 0;
   }
   if (command === 'market-status') {
-    console.log(JSON.stringify({ mode: config.mode, liveEnabled: config.liveEnabled, maxPerCard: config.maxPerCard, maxPositions: 1, rankBy: config.rankBy, paused: await store.get('paused'), book: await store.get('book') }, null, 2));
+    console.log(JSON.stringify({ mode: config.mode, rarity: config.rarity, liveEnabled: config.liveEnabled, maxPerCard: config.maxPerCard, maxReferencePercent: config.maxReferencePercent, minDiscountPercent: 100 - config.maxReferencePercent, maxPositions: 1, rankBy: config.rankBy, paused: await store.get('paused'), book: await store.get('book') }, null, 2));
     return 0;
   }
   const lockPath = path.join(dataRoot, 'run.lock');
@@ -91,7 +91,7 @@ export async function runMarketCommand(command, args = [], env = process.env) {
         for (const page of context.pages()) if (page !== blank) await page.close();
         const api = new MarketApi(context.request, config, { log: (event, details) => store.log(event, { mode: config.mode, ...details }), sleep: wait });
         engine = await new MarketEngine(api, config, store).init();
-        await engine.log('market_started', { message: `Marché démarré en ${config.mode}. Une carte maximum ; plafond ${config.maxPerCard} WB.`, maxPerCard: config.maxPerCard, rankBy: config.rankBy });
+        await engine.log('market_started', { message: `Marché démarré en ${config.mode}, ciblage Ultra Rare (UR). Une carte maximum ; plafond ${config.maxPerCard} WB.`, rarity: config.rarity, maxPerCard: config.maxPerCard, rankBy: config.rankBy });
       }
       if (command === 'market-reconcile') return (await engine.reconcilePending()).resolved ? 0 : 1;
       if (command === 'market-link-sale') {

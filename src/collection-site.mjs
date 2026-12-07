@@ -2,8 +2,28 @@ import { PauseError } from './core.mjs';
 import { rarityCode, normalize, frenchNumber, pageSignature } from './collection-core.mjs';
 import { collectionCursor, locateCollectionCursor, cardIdentity } from './collection-cursor.mjs';
 
-export const CARD_SELECTOR = 'main div.cursor-pointer:has(> img[src*="/rarity/"]):has(h3)';
+const CARD_FACE = 'div.cursor-pointer:has(> img[src*="/rarity/"]):has(h3)';
+export const CARD_SELECTOR = `main ${CARD_FACE}`;
 const MODAL = 'div.card-frame:has(> button[aria-label="Fermer"])';
+const NO_SALES = /aucune vente (?:pour l['’]instant|enregistrée)|aucun historique de (?:vente|prix)/i;
+
+// Executed in the page by Playwright. Keep each value tied to its own label.
+export function readMarketFigures(paragraphs) {
+  const figures = {};
+  for (const p of paragraphs) {
+    const label = p.textContent.trim();
+    const value = p.nextElementSibling;
+    if (label === 'Ventes') figures.sales = value?.textContent.trim();
+    if (label === 'Moyenne') figures.average = value?.textContent.trim();
+    const price = /^Prix moyen\s*·\s*(.+)$/i.exec(label);
+    if (price) {
+      figures.rarity = price[1].trim();
+      // The price can share its row with a percentage change.
+      figures.average = value?.querySelector('span.tabular-nums')?.textContent.trim();
+    }
+  }
+  return figures;
+}
 
 export class CollectionSite {
   constructor(page, config, { sleep, log, baseUrl = 'https://www.wiki-masters.com' }) {
@@ -153,7 +173,15 @@ export class CollectionSite {
     await this.healthy();
     const heading = this.modal().getByRole('heading', { level: 2 });
     if (normalize(await heading.innerText()) !== normalize(card.title)) throw new PauseError('card_identity_mismatch', 'Le détail ouvert ne correspond pas au titre attendu.');
-    const rarity = await heading.evaluate(e => e.parentElement.querySelector('span')?.textContent.trim());
+    const face = this.modal().locator(CARD_FACE);
+    let rarity;
+    if (await face.count()) {
+      const title = await face.getByRole('heading', { level: 3 }).innerText();
+      if (normalize(title) !== normalize(card.title)) throw new PauseError('card_identity_mismatch', 'Le visuel du détail correspond à une autre carte.');
+      rarity = await face.evaluate(e => Array.from(e.children, n => n.textContent.trim()).find(t => /^(C|PC|R|SR|UR|L)$/.test(t)));
+    } else {
+      rarity = await heading.evaluate(e => e.parentElement.querySelector('span')?.textContent.trim());
+    }
     if (rarityCode(rarity) !== card.rarity) throw new PauseError('card_rarity_mismatch', `Rareté du détail ${rarity ?? 'absente'} différente de ${card.rarity}.`);
   }
   async readMarket(card) {
@@ -162,10 +190,26 @@ export class CollectionSite {
     if (await marketTab.isVisible()) await marketTab.click();
     else await this.modal().getByRole('button', { name: 'Vue du marché', exact: true }).click();
     const modal = this.modal();
-    await this.until(async () => (await modal.locator('button[aria-pressed]').count()) || /aucune vente pour l'instant/i.test(await modal.innerText()), 'market_loading_timeout', 'Le marché ne charge pas : accès Pro, réseau ou interface à vérifier.');
     const buttons = modal.locator('button[aria-pressed]');
-    const readChoices = () => buttons.evaluateAll(elements => elements.map(e => ({ name: e.textContent.trim(), selected: e.getAttribute('aria-pressed') === 'true' })));
-    let choices = await readChoices();
+    const readChoices = async () => {
+      const controls = await buttons.evaluateAll(elements => elements.map(e => ({
+        name: e.getAttribute('aria-label') || e.textContent.trim(), selected: e.getAttribute('aria-pressed') === 'true',
+      })));
+      return controls.filter(c => rarityCode(c.name) || normalize(c.name) === 'toutes');
+    };
+    let choices;
+    let retriedTab = false;
+    const retryAfter = Date.now() + 1000;
+    await this.until(async () => {
+      choices = await readChoices();
+      if (choices.length || NO_SALES.test(await modal.innerText())) return true;
+      // A freshly mounted detail can restore its default tab after the first click.
+      if (!retriedTab && Date.now() >= retryAfter && await marketTab.isVisible() && await marketTab.getAttribute('aria-selected') === 'false') {
+        retriedTab = true;
+        await marketTab.click();
+      }
+      return false;
+    }, 'market_loading_timeout', 'Le marché ne charge pas : accès Pro, réseau ou interface à vérifier.');
     const selectionProblem = async () => {
       const headings = await modal.getByRole('heading', { level: 3 }).allTextContents();
       const selected = (await readChoices()).filter(c => c.selected).map(c => c.name);
@@ -173,12 +217,12 @@ export class CollectionSite {
     };
     if (!choices.length) {
       // No rarity selector is rendered when there are no sales at all.
-      if (/aucune vente pour l'instant/i.test(await modal.innerText())) return { rarity: card.rarity, sales: 0, average: null };
-      throw new PauseError('market_rarity_unknown', 'Aucun choix de rareté dans le marché.');
+      return { rarity: card.rarity, sales: 0, average: null };
     }
     const target = choices.find(c => rarityCode(c.name) === card.rarity);
     if (!target) throw new PauseError('market_rarity_missing', `Le marché ne propose pas la rareté ${card.rarity}.`);
-    const targetButton = buttons.filter({ hasText: new RegExp(`^${target.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) });
+    const choiceButton = name => buttons.and(modal.getByRole('button', { name, exact: true }));
+    const targetButton = choiceButton(target.name);
     if (!target.selected) await targetButton.click();
     await this.until(async () => {
       choices = await readChoices();
@@ -193,29 +237,32 @@ export class CollectionSite {
       const extra = choices.find(c => c.selected && rarityCode(c.name) !== card.rarity);
       if (!extra) break;
       if (remaining <= 0) throw new PauseError('market_rarity_unconfirmed', await selectionProblem());
-      await buttons.filter({ hasText: new RegExp(`^${extra.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }).click();
+      await choiceButton(extra.name).click();
       await this.until(async () => !(await readChoices()).some(c => c.name === extra.name && c.selected), 'market_rarity_unconfirmed', selectionProblem);
     }
-    await this.until(async () => {
+    const lastSales = modal.getByRole('heading', { name: new RegExp('^(?:5|10) dernières ventes\\s*·\\s*' + target.name + '$', 'i') });
+    const stats = await this.until(async () => {
       choices = await readChoices();
       const selected = choices.filter(c => c.selected);
       if (selected.length !== 1 || rarityCode(selected[0].name) !== card.rarity) return false;
       if (await modal.getByText('Chargement…', { exact: true }).first().isVisible()) return false;
-      const text = await modal.innerText();
-      // The last-sales heading independently proves which rarity the displayed
-      // data belongs to, even while the selector updates before the response.
-      return (await modal.getByRole('heading', { name: new RegExp(`10 dernières ventes\\s*·\\s*${target.name}$`, 'i') }).isVisible()) || /aucune vente pour l'instant/i.test(text);
+      const empty = NO_SALES.test(await modal.innerText());
+      if (!empty && !(await lastSales.isVisible())) return false;
+      const figures = await modal.locator('p').evaluateAll(readMarketFigures);
+      if (figures.rarity && rarityCode(figures.rarity) !== card.rarity) return false;
+      if (empty) {
+        if (figures.sales != null && frenchNumber(figures.sales) !== 0) return false;
+        return { sales: 0, average: null };
+      }
+      if (figures.sales == null || figures.average == null) return false;
+      return { sales: frenchNumber(figures.sales), average: frenchNumber(figures.average) };
     }, 'market_rarity_unconfirmed', selectionProblem);
     await this.log('collection_market_rarity', { title: card.title, rarity: card.rarity, selected: target.name, message: `${card.title} [${card.rarity}] : marché ${target.name} seul confirmé.` });
-    const stats = await modal.locator('p').evaluateAll(elements => {
-      const result = {};
-      for (const e of elements) if (['Ventes','Moyenne'].includes(e.textContent.trim())) result[e.textContent.trim()] = e.parentElement.querySelector('p:nth-of-type(2)')?.textContent.trim();
-      return result;
-    });
+    // The illustrated card and its owned rarity are visible only under Détails.
+    const details = modal.getByRole('tab', { name: 'Détails', exact: true });
+    if (await details.isVisible()) await details.click();
     await this.assertCard(card);
-    if (stats.Ventes == null && /aucune vente pour l'instant/i.test(await modal.innerText())) return { rarity: card.rarity, sales: 0, average: null };
-    if (stats.Ventes == null || stats.Moyenne == null) throw new PauseError('market_stats_invalid', 'Compteurs Ventes/Moyenne introuvables ; carte non étiquetée.');
-    return { rarity: card.rarity, sales: frenchNumber(stats.Ventes), average: frenchNumber(stats.Moyenne) };
+    return { rarity: card.rarity, ...stats };
   }
   async ensureLabel(card, label) {
     if (this.config.apply !== true) throw new PauseError('apply_disabled', 'Simulation active : ajout d’étiquette désactivé.');

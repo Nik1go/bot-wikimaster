@@ -111,7 +111,7 @@ export class MarketApi {
   }
 
   async list(page, mine = false) {
-    const query = new URLSearchParams({ page: String(page), limit: '50', sort: 'ending_soon', rarity: 'L' });
+    const query = new URLSearchParams({ page: String(page), limit: '50', sort: 'ending_soon', rarity: this.config.rarity });
     if (mine) query.set('mine', '1');
     const data = await this.call(`/api/marketplace?${query}`);
     if (!Array.isArray(data.auctions) || typeof data.hasMore !== 'boolean') {

@@ -15,7 +15,7 @@ async function fixture(env = {}, overrides = {}) {
   const events = [];
   const calls = [];
   const auctions = new Map();
-  const make = (auctionId, base, title) => ({ id: auctionId, card_id: `card-${auctionId}`, status: 'active', seller_id: 'seller', current_bid: null, current_bidder_id: null, base_amount: base, end_at: new Date(clock + 90_000).toISOString(), snapshot_rarity: 'L', card: { rarity: 'L', image_url: 'https://example.invalid/card.png', wikipedia_title: title } });
+  const make = (auctionId, base, title) => ({ id: auctionId, card_id: `card-${auctionId}`, status: 'active', seller_id: 'seller', current_bid: null, current_bidder_id: null, base_amount: base, end_at: new Date(clock + 90_000).toISOString(), snapshot_rarity: 'UR', card: { rarity: 'UR', image_url: 'https://example.invalid/card.png', wikipedia_title: title } });
   auctions.set(A, make(A, 300, 'Carte A'));
   auctions.set(B, make(B, 2800, 'Carte B'));
   const store = {
@@ -28,7 +28,7 @@ async function fixture(env = {}, overrides = {}) {
     account: async () => { calls.push(['account']); return { userId: 'buyer', balance, leadingAuctionIds: [] }; },
     wallet: async () => { calls.push(['wallet']); return balance; },
     auction: async auctionId => { calls.push(['auction', auctionId]); return structuredClone(auctions.get(auctionId)); },
-    sales: async cardId => { calls.push(['sales', cardId]); return [1, 2, 3].map(n => ({ id: `sale-${cardId}-${n}`, card_id: cardId, rarity: 'L', is_shiny: false, final_price: cardId === `card-${A}` ? 1000 : 7000, settled_at: new Date(clock - n * 86_400_000).toISOString() })); },
+    sales: async cardId => { calls.push(['sales', cardId]); return [1, 2, 3].map(n => ({ id: `sale-${cardId}-${n}`, card_id: cardId, rarity: 'UR', is_shiny: false, final_price: cardId === `card-${A}` ? 1000 : 7000, settled_at: new Date(clock - n * 86_400_000).toISOString() })); },
     bid: async (auctionId, amount) => {
       calls.push(['bid', auctionId, amount]);
       assert.equal((await store.get('book')).pending.amount, amount, 'intention durable avant tout POST');
@@ -57,6 +57,31 @@ test('simulation : meilleur écart, un seul choix, justification et aucun POST',
   assert.equal(selected.saving, 4200);
   assert.equal(selected.compared.length, 2);
   assert.ok(f.events.some(e => e.event === 'would_bid'));
+});
+
+test('annonces R et L exclues avant toute lecture d’historique', async () => {
+  const f = await fixture();
+  const a = f.auctions.get(A);
+  a.snapshot_rarity = 'L';
+  a.card.rarity = 'L';
+  f.auctions.set('rare-auction', { ...a, id: 'rare-auction', card_id: 'rare-card', snapshot_rarity: 'R' });
+  await f.engine.tick();
+  assert.deepEqual(f.calls.filter(c => c[0] === 'sales').map(c => c[1]), [`card-${B}`]);
+  assert.equal(f.engine.openPositions()[0].reference.rarity, 'UR');
+  assert.equal(f.events.filter(e => e.event === 'candidate_rejected' && e.reason === 'wrong_rarity').length, 2);
+  assert.equal(f.events.find(e => e.event === 'scan_started').rarity, 'UR');
+});
+
+test('ancien cache légendaire relu pour construire une référence Ultra Rare', async () => {
+  const f = await fixture();
+  f.engine.cache[`card-${B}`] = {
+    at: new Date(f.now()).toISOString(),
+    sales: [1, 2, 3].map(n => ({ id: `old-sale-${n}`, rarity: 'L', final_price: 99999, settled_at: new Date(f.now() - n * 1000).toISOString() })),
+  };
+  await f.engine.tick();
+  assert.ok(f.calls.some(c => c[0] === 'sales' && c[1] === `card-${B}`));
+  assert.equal(f.engine.openPositions()[0].reference.mean, 7000);
+  assert.equal((await f.store.get('references'))[`UR:card-${B}`].sales[0].rarity, 'UR');
 });
 
 test('live simulé : pas de surenchère sur soi-même, contre-mise bornée puis suivi du résultat', async () => {
@@ -108,12 +133,43 @@ test('position gagnée immobilisée jusqu’à une revente valide et confirmée'
   f.auctions.set(SALE, { ...b, id: SALE, seller_id: 'someone-else', created_at: new Date(f.now()).toISOString(), status: 'active' });
   await assert.rejects(f.engine.linkResale(B, SALE), e => e.code === 'invalid_resale');
   f.auctions.get(SALE).seller_id = 'buyer';
+  f.auctions.get(SALE).snapshot_rarity = 'L';
+  await assert.rejects(f.engine.linkResale(B, SALE), e => e.code === 'invalid_resale');
+  f.auctions.get(SALE).snapshot_rarity = 'UR';
   await f.engine.linkResale(B, SALE);
   f.auctions.get(SALE).status = 'settled_sold';
   f.auctions.get(SALE).final_price = 6000;
   await f.engine.tick();
   assert.equal(f.engine.openPositions().length, 0);
   assert.ok(f.events.some(e => e.event === 'position_closed' && e.grossSpread === 3200));
+});
+
+test('ancienne position L reprise sans nouvelle mise, règlement et revente L conservés', async () => {
+  const f = await fixture({ MARKET_MODE: 'live', MARKET_LIVE_ENABLED: 'true' });
+  await f.engine.tick();
+  // Simulate a saved position from the previous Legendary strategy.
+  const book = await f.store.get('book');
+  book.positions[0].reference.rarity = 'L';
+  await f.store.put('book', book);
+  const b = f.auctions.get(B);
+  b.snapshot_rarity = 'L'; b.card.rarity = 'L';
+  const restarted = await new MarketEngine(f.api, f.config, f.store, { now: f.now }).init();
+  assert.equal((await restarted.tick()).state, 'watching_only');
+  assert.equal(restarted.openPositions()[0].abandonReason, 'rarity_changed');
+  await assert.rejects(restarted.place(restarted.openPositions()[0], 3000), e => e.code === 'wrong_rarity');
+  assert.equal(f.calls.filter(c => c[0] === 'bid').length, 1);
+  assert.equal(restarted.openPositions().length, 1);
+  b.status = 'settled_sold'; b.winner_id = 'buyer'; b.final_price = 2800; b.settled_at = new Date(f.now()).toISOString();
+  await restarted.tick();
+  assert.equal(restarted.openPositions()[0].status, 'won');
+  f.auctions.set(SALE, { ...b, id: SALE, seller_id: 'buyer', created_at: new Date(f.now()).toISOString(), status: 'active', snapshot_rarity: 'UR' });
+  await assert.rejects(restarted.linkResale(B, SALE), e => e.code === 'invalid_resale');
+  f.auctions.get(SALE).snapshot_rarity = 'L';
+  await restarted.linkResale(B, SALE);
+  f.auctions.get(SALE).status = 'settled_sold'; f.auctions.get(SALE).final_price = 6000;
+  await restarted.tick();
+  assert.equal(restarted.openPositions().length, 0);
+  assert.equal(f.calls.filter(c => c[0] === 'bid').length, 1);
 });
 
 test('blocage API persisté : aucun appel supplémentaire, y compris après redémarrage', async () => {

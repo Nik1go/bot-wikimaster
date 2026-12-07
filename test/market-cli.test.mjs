@@ -34,6 +34,9 @@ test('commandes de rapport, état et reprise disponibles sans navigateur', async
   const { dir, run } = await fixture(t);
   const status = JSON.parse((await run('market-status')).stdout);
   assert.equal(status.mode, 'simulation');
+  assert.equal(status.rarity, 'UR');
+  assert.equal(status.maxReferencePercent, 50);
+  assert.equal(status.minDiscountPercent, 50);
   assert.equal(status.maxPerCard, 3500);
   await run('market-resume');
   assert.ok((await run('market-report')).stdout.includes('market_resumed'));

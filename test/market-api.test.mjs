@@ -26,6 +26,20 @@ function fixture(replies, env = {}) {
   return { api, calls, events };
 }
 
+test('recherche et pagination limitées aux Ultra Rare, même avec les données du compte', async () => {
+  const { api, calls } = fixture(Array.from({ length: 3 }, () => ({ body: { auctions: [], hasMore: false } })));
+  await api.list(1, true);
+  await api.list(2);
+  await api.list(3);
+  for (let i = 0; i < calls.length; i++) {
+    const query = new URL(calls[i].url).searchParams;
+    assert.equal(query.get('rarity'), 'UR');
+    assert.equal(query.get('page'), String(i + 1));
+    assert.equal(query.get('sort'), 'ending_soon');
+    assert.equal(query.get('mine'), i === 0 ? '1' : null);
+  }
+});
+
 test('simulation : aucun POST, même en appelant directement bid', async () => {
   const { api, calls } = fixture([]);
   await assert.rejects(api.bid(ID, 100), error => error.code === 'live_disabled');
