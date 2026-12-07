@@ -69,18 +69,24 @@ const handleRequest = async(req,res)=>{
   function openCard(i){active=i;market=false;rarities=new Set([selectionMode==='exclusive'?'Toutes':'R']);renderModal();}
   function renderModal(){
     const c=cards[active]; const name=names[c.rarity];
+    const modern=selectionMode==='exclusive';
     let content='';
     if(market){
       if(c.rarity==='C') content="<h3>10 dernières ventes</h3><p>Aucune vente pour l'instant.</p>";
       else {
-        content=(selectionMode==='exclusive'?['Toutes','C','PC','R','SR','UR','L']:['R','PC','SR']).filter(r=>!c.unavailableMarket||r!==c.rarity).map(r=>'<button aria-pressed="'+rarities.has(r)+'" onclick="toggle(\''+r+'\')">'+names[r]+'</button>').join('');
+        content=(modern?['Toutes','C','PC','R','SR','UR','L']:['R','PC','SR']).filter(r=>!c.unavailableMarket||r!==c.rarity).map(r=>'<button aria-label="'+names[r]+'" aria-pressed="'+rarities.has(r)+'" onclick="toggle(\''+r+'\')">'+(modern?r:names[r])+'</button>').join('');
         const sole=rarities.size===1?[...rarities][0]:null;
         const avg=sole===c.rarity && c.average!=null?c.average:sole==='PC'?'60':c.rarity==='R'?'50':'999';
         const heading=sole?names[sole]:'Rare, Peu commun';
-        content+='<h3>Évolution des prix</h3><div><p>Ventes</p><p>'+(c.sales??81)+'</p></div><div><p>Moyenne</p><p>'+avg+'</p></div><h3>10 dernières ventes · '+(headingMismatch?'Super Rare':heading)+'</h3>';
+        if(modern){
+          content+='<button aria-pressed="true" onclick="throw Error(\'Période modifiée\')">3 mois</button><button aria-pressed="false" disabled>Tout</button>'+
+            '<p>Prix moyen · '+heading+'</p><div><span class="tabular-nums">'+avg+'</span><span>+1,4 %</span></div>'+
+            '<div><p>Ventes</p><div><span>'+(c.sales??81)+'</span></div></div><h3>5 dernières ventes<span>· '+(headingMismatch?'Super Rare':heading)+'</span></h3>';
+        }else content+='<h3>Évolution des prix</h3><div><p>Ventes</p><p>'+(c.sales??81)+'</p></div><div><p>Moyenne</p><p>'+avg+'</p></div><h3>10 dernières ventes · '+(headingMismatch?'Super Rare':heading)+'</h3>';
       }
     }else content='<p>Étiquettes</p>'+(saved.has(c.fixtureId)?'<button aria-label="Retirer l\'étiquette à vendre">×</button>':'')+'<input role="combobox" oninput="options()"><ul role="listbox" hidden><li role="option"><button onclick="tag()">'+(saved.size?'à vendre':'Créer à vendre')+'</button></li></ul>';
-    document.getElementById('detail').innerHTML='<div class="card-frame"><button aria-label="Fermer" onclick="document.getElementById(\'detail\').innerHTML=\'\'">Fermer</button><div><h2>'+esc(c.title)+'</h2><div><span>'+name+'</span><div role="tablist"><button role="tab" onclick="market=false;renderModal()">Détails</button><button role="tab" onclick="market=true;renderModal()">Marché</button></div></div></div>'+content+'</div>';
+    const face=modern&&!market?'<div class="cursor-pointer"><img src="/rarity/frame.webp"><div>'+c.rarity+'</div><h3>'+esc(c.title)+'</h3></div>':'';
+    document.getElementById('detail').innerHTML='<div class="card-frame"><button aria-label="Fermer" onclick="document.getElementById(\'detail\').innerHTML=\'\'">Fermer</button>'+face+'<div><h2>'+esc(c.title)+'</h2><div>'+(modern?'':'<span>'+name+'</span>')+'<div role="tablist"><button role="tab" onclick="market=false;renderModal()">Détails</button><button role="tab" onclick="market=true;renderModal()">Marché</button></div></div></div>'+content+'</div>';
   }
   function toggle(r){if(selectionMode==='exclusive')rarities=new Set([r]);else rarities.has(r)?rarities.delete(r):rarities.add(r);renderModal();}
   function options(){document.querySelector('[role=listbox]').hidden=false;}
@@ -145,6 +151,8 @@ try {
   assert.equal(dry.totals.checked,8); assert.equal(dry.totals.eligible,3); assert.equal(dry.totals.errors,1); assert.equal(writes,0);
   assert.equal(dryState.events.find(e=>e.event==='collection_card_error').title,'Corey Sevier');
   assert.equal(dryState.events.find(e=>e.event==='collection_card_error').code,'market_rarity_missing');
+  const sergio=dryState.events.find(e=>e.event==='collection_result' && e.title==='Sergio Gómez');
+  assert.deepEqual([sergio.rarity,sergio.average,sergio.sales],['R',12,25]);
   site.dispose();
   site=new CollectionSite(page,{...config,apply:true},{sleep,log:async()=>{},baseUrl:origin});
   const real=await scanCollection(site,{...config,apply:true},state(),{sleep});
